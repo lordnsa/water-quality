@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>AquaWatch — Water Quality Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@300;400;500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --cream: #f7f4ee;
+    --ink: #1a1a18;
+    --ink-light: #4a4a42;
+    --ink-faint: #9a9a8e;
+    --water: #2563a8;
+    --water-light: #dbeafe;
+    --water-pale: #eff6ff;
+    --teal: #0d7c66;
+    --teal-light: #d1fae5;
+    --amber: #b45309;
+    --amber-light: #fef3c7;
+    --red: #be123c;
+    --red-light: #ffe4e6;
+    --border: #e2ddd4;
+    --shadow: 0 1px 3px rgba(26,26,24,0.08), 0 4px 16px rgba(26,26,24,0.06);
+    --shadow-lg: 0 8px 32px rgba(26,26,24,0.12);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Instrument Sans', sans-serif;
+    background: var(--cream);
+    color: var(--ink);
+    min-height: 100vh;
+  }
+
+  /* HEADER */
+  header {
+    background: var(--ink);
+    padding: 0 2rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 60px;
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+  }
+
+  .logo {
+    font-family: 'DM Serif Display', serif;
+    font-size: 1.4rem;
+    color: var(--cream);
+    letter-spacing: -0.02em;
+  }
+
+  .logo span {
+    color: #60a5fa;
+    font-style: italic;
+  }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+  }
+
+  .live-badge {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: #86efac;
+    letter-spacing: 0.05em;
+  }
+
+  .live-dot {
+    width: 7px;
+    height: 7px;
+    background: #86efac;
+    border-radius: 50%;
+    animation: pulse 2s infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(0.8); }
+  }
+
+  .refresh-btn {
+    background: rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.15);
+    color: var(--cream);
+    padding: 6px 14px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-family: 'Instrument Sans', sans-serif;
+    cursor: pointer;
+    transition: all .15s;
+  }
+
+  .refresh-btn:hover { background: rgba(255,255,255,0.18); }
+
+  /* MAIN LAYOUT */
+  .main { padding: 1.5rem 2rem; max-width: 1400px; margin: 0 auto; }
+
+  /* ALERT BANNER */
+  .alert-banner {
+    background: var(--red-light);
+    border: 1px solid #fecdd3;
+    border-radius: 10px;
+    padding: 12px 16px;
+    margin-bottom: 1.5rem;
+    display: none;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .alert-banner.visible { display: flex; }
+
+  .alert-icon { font-size: 16px; margin-top: 1px; flex-shrink: 0; }
+
+  .alert-content { flex: 1; }
+
+  .alert-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--red);
+    margin-bottom: 4px;
+  }
+
+  .alert-list {
+    font-size: 12px;
+    color: #9f1239;
+    list-style: none;
+  }
+
+  .alert-list li::before { content: "• "; }
+
+  /* STAT CARDS */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .stat-card {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.25rem;
+    box-shadow: var(--shadow);
+    position: relative;
+    overflow: hidden;
+    transition: transform .2s, box-shadow .2s;
+  }
+
+  .stat-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
+
+  .stat-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+  }
+
+  .stat-card.ph::before { background: var(--water); }
+  .stat-card.turbidity::before { background: var(--teal); }
+  .stat-card.tds::before { background: var(--amber); }
+  .stat-card.temp::before { background: var(--red); }
+
+  .stat-label {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    color: var(--ink-faint);
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+
+  .stat-value {
+    font-family: 'DM Serif Display', serif;
+    font-size: 2.2rem;
+    line-height: 1;
+    color: var(--ink);
+    margin-bottom: 4px;
+  }
+
+  .stat-unit {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-faint);
+    margin-bottom: 10px;
+  }
+
+  .stat-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 3px 8px;
+    border-radius: 999px;
+  }
+
+  .stat-status.safe { background: var(--teal-light); color: var(--teal); }
+  .stat-status.warning { background: var(--amber-light); color: var(--amber); }
+  .stat-status.danger { background: var(--red-light); color: var(--red); }
+
+  /* MIDDLE ROW: MAP + CHARTS */
+  .middle-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .card {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+
+  .card-header {
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .card-title {
+    font-family: 'DM Serif Display', serif;
+    font-size: 1.05rem;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+
+  .card-subtitle {
+    font-size: 11px;
+    color: var(--ink-faint);
+    font-family: 'DM Mono', monospace;
+    margin-top: 2px;
+  }
+
+  .card-body { padding: 1.25rem; }
+
+  /* MAP */
+  #map {
+    height: 320px;
+    border-radius: 0;
+    z-index: 1;
+  }
+
+  /* CHARTS GRID */
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    padding: 1rem;
+  }
+
+  .chart-wrap {
+    position: relative;
+    height: 130px;
+  }
+
+  .chart-label {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-faint);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 6px;
+  }
+
+  /* TABLE */
+  .table-wrap { overflow-x: auto; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  thead th {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    padding: 10px 14px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+
+  tbody tr {
+    border-bottom: 1px solid #f0ece4;
+    transition: background .12s;
+  }
+
+  tbody tr:hover { background: var(--water-pale); }
+  tbody tr:last-child { border-bottom: none; }
+
+  tbody td {
+    padding: 10px 14px;
+    color: var(--ink-light);
+    white-space: nowrap;
+  }
+
+  tbody td:first-child {
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 500;
+  }
+
+  .badge-safe { background: var(--teal-light); color: var(--teal); }
+  .badge-warning { background: var(--amber-light); color: var(--amber); }
+  .badge-danger { background: var(--red-light); color: var(--red); }
+
+  /* LOADING */
+  .loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 200px;
+    color: var(--ink-faint);
+    font-family: 'DM Mono', monospace;
+    font-size: 13px;
+    gap: 8px;
+  }
+
+  .spinner {
+    width: 16px; height: 16px;
+    border: 2px solid var(--border);
+    border-top-color: var(--water);
+    border-radius: 50%;
+    animation: spin .7s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .empty {
+    text-align: center;
+    padding: 3rem;
+    color: var(--ink-faint);
+    font-size: 13px;
+    font-family: 'DM Mono', monospace;
+  }
+
+  /* CONFIG PANEL */
+  .config-bar {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 16px;
+    margin-bottom: 1.5rem;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .config-label {
+    font-size: 12px;
+    color: var(--ink-faint);
+    font-family: 'DM Mono', monospace;
+    white-space: nowrap;
+  }
+
+  .config-input {
+    flex: 1;
+    min-width: 200px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 12px;
+    font-family: 'DM Mono', monospace;
+    color: var(--ink);
+    background: var(--cream);
+    outline: none;
+  }
+
+  .config-input:focus { border-color: var(--water); }
+
+  .connect-btn {
+    background: var(--water);
+    color: white;
+    border: none;
+    padding: 7px 16px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-family: 'Instrument Sans', sans-serif;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background .15s;
+    white-space: nowrap;
+  }
+
+  .connect-btn:hover { background: #1d4ed8; }
+
+  .api-status {
+    font-size: 11px;
+    font-family: 'DM Mono', monospace;
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+
+  .api-status.connected { background: var(--teal-light); color: var(--teal); }
+  .api-status.disconnected { background: var(--red-light); color: var(--red); }
+  .api-status.demo { background: var(--amber-light); color: var(--amber); }
+
+  /* SAFE RANGES */
+  .ranges-note {
+    font-size: 11px;
+    color: var(--ink-faint);
+    font-family: 'DM Mono', monospace;
+    margin-top: 8px;
+    padding: 8px 12px;
+    background: var(--cream);
+    border-radius: 6px;
+  }
+
+  @media (max-width: 900px) {
+    .stats-row { grid-template-columns: repeat(2, 1fr); }
+    .middle-row { grid-template-columns: 1fr; }
+    .main { padding: 1rem; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Aqua<span>Watch</span></div>
+  <div class="header-right">
+    <div class="live-badge">
+      <div class="live-dot"></div>
+      LIVE
+    </div>
+    <button class="refresh-btn" onclick="fetchData()">↻ Refresh</button>
+  </div>
+</header>
+
+<div class="main">
+
+  <!-- CONFIG BAR -->
+  <div class="config-bar">
+    <span class="config-label">API URL</span>
+    <input class="config-input" id="apiUrl" type="text"
+      value="https://wq-api.azurewebsites.net"
+      placeholder="https://wq-api.azurewebsites.net or https://your-api.azurewebsites.net"/>
+    <button class="connect-btn" onclick="fetchData()">Connect</button>
+    <span class="api-status demo" id="apiStatus">DEMO MODE</span>
+  </div>
+
+  <!-- ALERT BANNER -->
+  <div class="alert-banner" id="alertBanner">
+    <div class="alert-icon">⚠️</div>
+    <div class="alert-content">
+      <div class="alert-title">Water Quality Alerts Detected</div>
+      <ul class="alert-list" id="alertList"></ul>
+    </div>
+  </div>
+
+  <!-- STAT CARDS -->
+  <div class="stats-row">
+    <div class="stat-card ph">
+      <div class="stat-label">Average pH</div>
+      <div class="stat-value" id="avgPH">—</div>
+      <div class="stat-unit">pH units · safe range 6.5–8.5</div>
+      <span class="stat-status safe" id="phStatus">Checking...</span>
+    </div>
+    <div class="stat-card turbidity">
+      <div class="stat-label">Avg Turbidity</div>
+      <div class="stat-value" id="avgTurb">—</div>
+      <div class="stat-unit">NTU · safe range &lt; 4 NTU</div>
+      <span class="stat-status safe" id="turbStatus">Checking...</span>
+    </div>
+    <div class="stat-card tds">
+      <div class="stat-label">Avg TDS</div>
+      <div class="stat-value" id="avgTDS">—</div>
+      <div class="stat-unit">ppm · safe range &lt; 500 ppm</div>
+      <span class="stat-status safe" id="tdsStatus">Checking...</span>
+    </div>
+    <div class="stat-card temp">
+      <div class="stat-label">Avg Temperature</div>
+      <div class="stat-value" id="avgTemp">—</div>
+      <div class="stat-unit">°C · safe range 10–35 °C</div>
+      <span class="stat-status safe" id="tempStatus">Checking...</span>
+    </div>
+  </div>
+
+  <!-- MAP + CHARTS -->
+  <div class="middle-row">
+    <!-- MAP -->
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <div class="card-title">Sensor Locations</div>
+          <div class="card-subtitle">Sri Lanka water monitoring network</div>
+        </div>
+      </div>
+      <div id="map"></div>
+    </div>
+
+    <!-- CHARTS -->
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <div class="card-title">Parameter Trends</div>
+          <div class="card-subtitle">Last 10 readings per metric</div>
+        </div>
+      </div>
+      <div class="charts-grid">
+        <div>
+          <div class="chart-label">pH</div>
+          <div class="chart-wrap"><canvas id="phChart"></canvas></div>
+        </div>
+        <div>
+          <div class="chart-label">Turbidity (NTU)</div>
+          <div class="chart-wrap"><canvas id="turbChart"></canvas></div>
+        </div>
+        <div>
+          <div class="chart-label">TDS (ppm)</div>
+          <div class="chart-wrap"><canvas id="tdsChart"></canvas></div>
+        </div>
+        <div>
+          <div class="chart-label">Temperature (°C)</div>
+          <div class="chart-wrap"><canvas id="tempChart"></canvas></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TABLE -->
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">Latest Readings</div>
+        <div class="card-subtitle">Most recent sensor data</div>
+      </div>
+      <div class="ranges-note">
+        Safe: pH 6.5–8.5 · Turbidity &lt;4 NTU · TDS &lt;500 ppm · Temp 10–35°C
+      </div>
+    </div>
+    <div class="table-wrap">
+      <div class="loading" id="tableLoading">
+        <div class="spinner"></div> Loading readings...
+      </div>
+      <table id="readingsTable" style="display:none">
+        <thead>
+          <tr>
+            <th>Device ID</th>
+            <th>Timestamp</th>
+            <th>pH</th>
+            <th>Turbidity (NTU)</th>
+            <th>TDS (ppm)</th>
+            <th>Temp (°C)</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+      <div class="empty" id="tableEmpty" style="display:none">
+        No readings found. Connect to your API or check your NestJS server.
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── SAFE RANGES ──────────────────────────────────────────────
+const SAFE = {
+  pH:          { min: 6.5, max: 8.5 },
+  turbidity:   { min: 0,   max: 4   },
+  tds:         { min: 0,   max: 500 },
+  temperature: { min: 10,  max: 35  },
+};
+
+function getStatus(key, val) {
+  const r = SAFE[key];
+  if (val < r.min || val > r.max) return 'danger';
+  const pct = (val - r.min) / (r.max - r.min);
+  return pct > 0.85 ? 'warning' : 'safe';
+}
+
+function overallStatus(r) {
+  const statuses = ['pH','turbidity','tds','temperature'].map(k => getStatus(k, r[k]));
+  if (statuses.includes('danger')) return 'danger';
+  if (statuses.includes('warning')) return 'warning';
+  return 'safe';
+}
+
+// ── DEMO DATA ────────────────────────────────────────────────
+const DEMO = [
+  { id:'d1', deviceId:'device-001', timestamp:'2026-05-24T14:45:27Z', pH:7.2,  turbidity:3.5,  tds:180, temperature:27.4, location:{coordinates:[80.2170,6.0328]}  },
+  { id:'d2', deviceId:'device-002', timestamp:'2026-05-24T14:40:11Z', pH:6.8,  turbidity:5.2,  tds:220, temperature:25.1, location:{coordinates:[80.6337,7.2906]}  },
+  { id:'d3', deviceId:'device-003', timestamp:'2026-05-24T14:38:52Z', pH:7.5,  turbidity:8.1,  tds:310, temperature:28.3, location:{coordinates:[79.8612,6.9169]}  },
+  { id:'d4', deviceId:'device-004', timestamp:'2026-05-24T14:35:19Z', pH:7.1,  turbidity:4.3,  tds:195, temperature:26.8, location:{coordinates:[80.3992,6.6828]}  },
+  { id:'d5', deviceId:'device-001', timestamp:'2026-05-24T06:49:02Z', pH:7.2,  turbidity:3.5,  tds:180, temperature:27.4, location:{coordinates:[80.2170,6.0328]}  },
+];
+
+// ── MAP ──────────────────────────────────────────────────────
+const map = L.map('map').setView([7.8731, 80.7718], 7);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap contributors', maxZoom: 18
+}).addTo(map);
+
+const markers = {};
+
+function statusColor(s) {
+  return s === 'danger' ? '#be123c' : s === 'warning' ? '#b45309' : '#0d7c66';
+}
+
+function updateMap(readings) {
+  // Latest per device
+  const latest = {};
+  readings.forEach(r => {
+    if (!latest[r.deviceId] || r.timestamp > latest[r.deviceId].timestamp)
+      latest[r.deviceId] = r;
+  });
+
+  Object.values(latest).forEach(r => {
+    if (!r.location?.coordinates) return;
+    const [lng, lat] = r.location.coordinates;
+    const s = overallStatus(r);
+    const color = statusColor(s);
+
+    const icon = L.divIcon({
+      className: '',
+      html: `<div style="
+        width:14px;height:14px;border-radius:50%;
+        background:${color};border:2px solid white;
+        box-shadow:0 2px 6px rgba(0,0,0,0.3);
+      "></div>`,
+      iconSize: [14, 14], iconAnchor: [7, 7]
+    });
+
+    const popup = `
+      <b style="font-family:monospace">${r.deviceId}</b><br/>
+      pH: ${r.pH} · Turb: ${r.turbidity} NTU<br/>
+      TDS: ${r.tds} ppm · Temp: ${r.temperature}°C<br/>
+      <small>${new Date(r.timestamp).toLocaleString()}</small>
+    `;
+
+    if (markers[r.deviceId]) {
+      markers[r.deviceId].setLatLng([lat, lng]).setIcon(icon).setPopupContent(popup);
+    } else {
+      markers[r.deviceId] = L.marker([lat, lng], { icon }).bindPopup(popup).addTo(map);
+    }
+  });
+}
+
+// ── CHARTS ───────────────────────────────────────────────────
+const chartCfg = (label, color, data, labels) => ({
+  type: 'line',
+  data: {
+    labels,
+    datasets: [{
+      label,
+      data,
+      borderColor: color,
+      backgroundColor: color + '18',
+      fill: true,
+      tension: 0.4,
+      pointRadius: 3,
+      pointBackgroundColor: color,
+      borderWidth: 2,
+    }]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { display: false },
+      y: { 
+        display: true,
+        ticks: { font: { family: 'DM Mono', size: 9 }, color: '#9a9a8e' },
+        grid: { color: '#f0ece4' }
+      }
+    }
+  }
+});
+
+let charts = {};
+
+function initCharts() {
+  const dummyLabels = ['','','','','','','','','',''];
+  const dummyData = [0,0,0,0,0,0,0,0,0,0];
+  charts.ph   = new Chart(document.getElementById('phChart'),   chartCfg('pH',          '#2563a8', dummyData, dummyLabels));
+  charts.turb = new Chart(document.getElementById('turbChart'), chartCfg('Turbidity',   '#0d7c66', dummyData, dummyLabels));
+  charts.tds  = new Chart(document.getElementById('tdsChart'),  chartCfg('TDS',         '#b45309', dummyData, dummyLabels));
+  charts.temp = new Chart(document.getElementById('tempChart'), chartCfg('Temperature', '#be123c', dummyData, dummyLabels));
+}
+
+function updateCharts(readings) {
+  const last10 = readings.slice(0, 10).reverse();
+  const labels = last10.map(r => new Date(r.timestamp).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}));
+  charts.ph.data.labels   = labels;
+  charts.turb.data.labels = labels;
+  charts.tds.data.labels  = labels;
+  charts.temp.data.labels = labels;
+  charts.ph.data.datasets[0].data   = last10.map(r => r.pH);
+  charts.turb.data.datasets[0].data = last10.map(r => r.turbidity);
+  charts.tds.data.datasets[0].data  = last10.map(r => r.tds);
+  charts.temp.data.datasets[0].data = last10.map(r => r.temperature);
+  Object.values(charts).forEach(c => c.update());
+}
+
+// ── STATS ────────────────────────────────────────────────────
+function avg(arr, key) {
+  return (arr.reduce((s, r) => s + r[key], 0) / arr.length).toFixed(2);
+}
+
+function setStatCard(id, statusId, val, key) {
+  document.getElementById(id).textContent = val;
+  const s = getStatus(key, parseFloat(val));
+  const el = document.getElementById(statusId);
+  el.className = `stat-status ${s}`;
+  el.textContent = s === 'safe' ? '✓ Safe' : s === 'warning' ? '⚠ Warning' : '✗ Alert';
+}
+
+function updateStats(readings) {
+  setStatCard('avgPH',   'phStatus',   avg(readings,'pH'),          'pH');
+  setStatCard('avgTurb', 'turbStatus', avg(readings,'turbidity'),   'turbidity');
+  setStatCard('avgTDS',  'tdsStatus',  avg(readings,'tds'),         'tds');
+  setStatCard('avgTemp', 'tempStatus', avg(readings,'temperature'), 'temperature');
+}
+
+// ── ALERTS ───────────────────────────────────────────────────
+function updateAlerts(readings) {
+  const banner = document.getElementById('alertBanner');
+  const list   = document.getElementById('alertList');
+  const alerts = [];
+
+  readings.forEach(r => {
+    ['pH','turbidity','tds','temperature'].forEach(k => {
+      if (getStatus(k, r[k]) === 'danger') {
+        alerts.push(`${r.deviceId}: ${k} = ${r[k]} (out of safe range)`);
+      }
+    });
+  });
+
+  const unique = [...new Set(alerts)];
+  if (unique.length) {
+    banner.classList.add('visible');
+    list.innerHTML = unique.map(a => `<li>${a}</li>`).join('');
+  } else {
+    banner.classList.remove('visible');
+  }
+}
+
+// ── TABLE ────────────────────────────────────────────────────
+function updateTable(readings) {
+  const tbody = document.getElementById('tableBody');
+  const s = overallStatus;
+
+  tbody.innerHTML = readings.map(r => {
+    const st = overallStatus(r);
+    const badge = `<span class="badge badge-${st}">${st === 'safe' ? '✓ Safe' : st === 'warning' ? '⚠ Warning' : '✗ Alert'}</span>`;
+    const ts = new Date(r.timestamp).toLocaleString();
+    return `<tr>
+      <td>${r.deviceId}</td>
+      <td>${ts}</td>
+      <td>${r.pH}</td>
+      <td>${r.turbidity}</td>
+      <td>${r.tds}</td>
+      <td>${r.temperature}</td>
+      <td>${badge}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ── FETCH DATA ───────────────────────────────────────────────
+async function fetchData() {
+  const apiUrl = document.getElementById('apiUrl').value.trim().replace(/\/$/, '');
+  const statusEl = document.getElementById('apiStatus');
+
+  document.getElementById('tableLoading').style.display = 'flex';
+  document.getElementById('readingsTable').style.display = 'none';
+  document.getElementById('tableEmpty').style.display = 'none';
+
+  let readings;
+  try {
+    const res = await fetch(`${apiUrl}/readings/latest`);
+    if (!res.ok) throw new Error('API error');
+    readings = await res.json();
+    statusEl.className = 'api-status connected';
+    statusEl.textContent = 'CONNECTED';
+  } catch (e) {
+    // Fall back to demo data
+    readings = DEMO;
+    statusEl.className = 'api-status demo';
+    statusEl.textContent = 'DEMO MODE';
+  }
+
+  document.getElementById('tableLoading').style.display = 'none';
+
+  if (!readings || readings.length === 0) {
+    document.getElementById('tableEmpty').style.display = 'block';
+    return;
+  }
+
+  document.getElementById('readingsTable').style.display = 'table';
+  updateStats(readings);
+  updateAlerts(readings);
+  updateMap(readings);
+  updateCharts(readings);
+  updateTable(readings);
+}
+
+// ── INIT ─────────────────────────────────────────────────────
+initCharts();
+fetchData();
+
+// Auto refresh every 30 seconds
+setInterval(fetchData, 30000);
+</script>
+</body>
+</html>
